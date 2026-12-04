@@ -137,42 +137,6 @@ USER_CLIENT经200.147.10.21访问总部HTTP全过程.txt  # 用户访问网站�
 
 ---
 
-## 8. 面试问答清单 / Interview Q&A
-
-> 面试大概率从这里出题，建议逐条背熟（答案已对应本项目的真实配置）。
-
-**Q1：为什么骨干用 IS-IS 而不是 OSPF？**
-答：IS-IS 基于 CLNP，扩展性更强、收敛更快，且用 TLV 结构便于扩展（MPLS-TE 等），大型运营商骨干普遍选 IS-IS；本项目 `cost-style wide` 正是为承载 MPLS 标签/TE 做的扩展。二者在单区域 Level-2 场景能力接近，选择更多是工程习惯与扩展性考量。
-
-**Q2：RD 和 RT 的区别是什么？**
-答：RD（Route Distinguisher）解决**地址空间重叠**——把不同 VPN 的相同前缀变成全局唯一（本拓扑 HEAD=100:1、DIVI=100:3、用户接入=100:21，RD 不同）。RT（Route Target）是 BGP 扩展团体属性，控制**谁和谁互通**——本拓扑三个站点 RT 全部 100:1，所以能互访；RD 决定"唯一性"，RT 决定"连通性"。
-
-**Q3：RR 解决什么问题？为什么 RR 上要 `undo policy vpn-target`？**
-答：iBGP 全互联会导致 N² 邻居爆炸，RR（BACKBONE1/2）把路由反射给客户端（各 ISP、METRO），PE 只需与 RR 建邻居。默认 RR 会按 RT 过滤 VPNv4 路由，`undo policy vpn-target` 让 RR **不透传转发信息也不按 RT 丢弃**，把携带 RT 的 VPNv4 路由原样反射给所有客户端，避免 RT 不一致时路由被误丢。
-
-**Q4：PHP（倒数第二跳弹出）是干嘛的？**
-答：egress PE 向倒数第二跳通告 implicit-null（标签 3），倒数第二跳（如 METRO_A1/B1）转发时直接弹掉外层标签，只把内层标签交给出口 PE，省去出口 PE 查两次表（外层查 FIB + 内层查 VPN），减少转发负担。
-
-**Q5：NAT Server 配了，为什么流量还是不通？**
-答：缺 security-policy 放行。防火墙默认 zone 间拒绝，NAT Server 只做目的 NAT 生成 server-map，但 untrust→trust 方向仍需安全策略 `action permit`（本拓扑的 `untrust_to_trust_http` 就是踩坑后补的）。
-
-**Q6：MPLS 数据面报文经过 P 节点时，P 会看内层 IP 吗？**
-答：不会。P 节点只按**外层标签**做 SWAP（标签交换），不剥离外层、不读内层 IP，这是 MPLS 高速转发的核心——转发决定只在 ingress PE 做一次。
-
-**Q7：三层标签栈里，内层标签是谁分的？外层呢？**
-答：内层 VPN 标签由**出口 PE 经 MP-BGP** 通告（对端 ingress PE 压入）；外层传输标签由**LDP 沿 IGP 路径**逐跳分发（到出口 PE 的 Loopback FEC）。报文 = [外层 LDP 标签][内层 VPN 标签][原始 IP]。
-
-**Q8：为什么用户接入网（GRT）和企业网站（VPN）原本隔离？怎么打通的？**
-答：用户网在全局路由表（GRT，IS-IS 通告），企业 WAN 绑在 VPN 实例 `enterprise`，二者路由域隔离。方案：把 METRO_A1 升级为 PE，用户口 `GE0/0/3` `undo isis enable` 并 `ip binding vpn-instance enterprise`，用户网段经 BGP VPNv4 注入 VPN，成为第 3 个站点，与 HEAD/DIVI 同 RT 100:1 互通。
-
-**Q9：GRE over IPSec 为什么要先用 GRE 再加密？**
-答：IPSec 隧道模式原生适合承载单播 IP，不适合承载组播/非 IP；GRE 能把内网路由协议或任意 IP 流量先封装成点对点隧道，再交给 IPSec 加密。本拓扑先 GRE（`192.168.0.0/30`）建隧道、再 ACL 3000/3001 触发 ESP 加密，业务报文封装为 IP→GRE→ESP→MPLS。
-
-**Q10：防火墙 VRRP HA 里，主备切换靠什么？VIP 是哪个？**
-答：HEAD_FW1/FW2 在 GE1/0/6 配 `vrrp vrid 147`，虚拟 IP 200.147.10.20，主用（Active）持有 VIP 转发；备机监测主用状态，主用故障时抢占。NAT Server 与 IPSec 隧道源都引用 VIP，保证切换后业务不中断。
-
----
-
 ## 9. 如何运行 / How to Run
 
 1. 安装 Huawei eNSP，导入 `enterprise_topo.topo`。
